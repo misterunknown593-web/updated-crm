@@ -1,0 +1,141 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "client"
+}
+datasource db {
+  provider = "sqlite"
+  url = env("DATABASE_URL")
+}
+model TeamMember {
+  id String @id @default(cuid())
+  name String
+  email String @unique
+  role String @default("CALLER")
+  active Boolean @default(true)
+  note String?
+  passwordHash String?
+  contacts Contact[]
+  followUps FollowUp[]
+}
+model Contact {
+  id String @id @default(cuid())
+  name String
+  phone String @unique
+  originalPhone String?
+  synthetic Boolean @default(false)
+  company String?
+  email String?
+  status String @default("Fresh AI")
+  source String @default("Manual")
+  saved Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastMessagedAt DateTime?
+  assigneeId String?
+  assignee TeamMember? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  groupId String?
+  group Group? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  labels Label[]
+  followUps FollowUp[]
+  messages Message[]
+  scrapeResults ScrapeResult[]
+  @@index([status])
+  @@index([source])
+  @@index([assigneeId])
+  @@index([createdAt])
+}
+model Label {
+  id String @id @default(cuid())
+  name String @unique
+  color String @default("#3498db")
+  contacts Contact[]
+}
+model Group {
+  id String @id @default(cuid())
+  name String @unique
+  contacts Contact[]
+}
+model Template {
+  id String @id @default(cuid())
+  name String @unique
+  category String @default("Sales")
+  body String
+}
+model FollowUp {
+  id String @id @default(cuid())
+  note String
+  mode String @default("Note")
+  createdAt DateTime @default(now())
+  nextAt DateTime?
+  contactId String
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  memberId String?
+  member TeamMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  externalId String? @unique
+  @@index([contactId, createdAt])
+}
+model Campaign {
+  id String @id @default(cuid())
+  name String
+  message String
+  filterJson String @default("{}")
+  status String @default("Draft")
+  total Int @default(0)
+  sentCount Int @default(0)
+  failedCount Int @default(0)
+  createdAt DateTime @default(now())
+  completedAt DateTime?
+  messages Message[]
+}
+model Message {
+  id String @id @default(cuid())
+  campaignId String
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId String
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  orderIndex Int @default(0)
+  status String @default("Pending")
+  sentAt DateTime?
+  providerId String?
+  error String?
+  @@unique([campaignId, contactId])
+}
+model ScrapeJob {
+  id String @id @default(cuid())
+  query String
+  maxResults Int @default(20)
+  lang String @default("en")
+  status String @default("done")
+  mode String @default("demo")
+  resultCount Int @default(0)
+  importedCount Int @default(0)
+  error String?
+  createdAt DateTime @default(now())
+  results ScrapeResult[]
+}
+model ScrapeResult {
+  id String @id @default(cuid())
+  jobId String
+  job ScrapeJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  name String
+  category String?
+  address String?
+  phone String?
+  email String?
+  website String?
+  rating Float?
+  reviews Int?
+  lat Float?
+  lng Float?
+  placeId String?
+  googleUrl String?
+  imported Boolean @default(false)
+  contactId String?
+  contact Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  @@index([jobId])
+}
+model AppSetting {
+  key String @id
+  value String
+}

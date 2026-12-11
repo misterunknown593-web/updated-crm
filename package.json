@@ -2,28 +2,56 @@
   "name": "arceus-crm",
   "version": "1.0.0",
   "private": true,
-  "description": "Arceus CRM - simple WhatsApp-first CRM with broadcast filters (Next.js + Prisma + PWA)",
+  "description": "Administrator-only CRM with safe imports, SQLite storage and opt-in WhatsApp gateways",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:push": "prisma db push",
     "db:seed": "node prisma/seed.mjs",
-    "setup": "prisma db push && node prisma/seed.mjs",
-    "test:e2e": "playwright test"
+    "setup": "npm run db:generate && npm run db:migrate && npm run db:seed",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "node --import tsx --test tests/unit/*.test.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "node scripts/migrate.mjs",
+    "test:e2e:production": "node scripts/run-e2e.mjs --production",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@prisma/client": "5.22.0",
-    "next": "14.2.35",
+    "@prisma/adapter-better-sqlite3": "6.19.3",
+    "@prisma/client": "6.19.3",
+    "better-sqlite3": "11.10.0",
+    "dotenv": "16.6.1",
+    "libphonenumber-js": "1.11.20",
+    "next": "15.5.29",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.48.2",
+    "@eslint/eslintrc": "3.3.7",
+    "@playwright/test": "1.66.0",
     "@types/node": "20.16.11",
     "@types/react": "18.3.11",
     "@types/react-dom": "18.3.1",
-    "prisma": "5.22.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.29",
+    "prettier": "3.6.2",
+    "prisma": "6.19.3",
+    "tsx": "4.23.15",
     "typescript": "5.6.3"
+  },
+  "engines": {
+    "node": ">=20.9 <23"
+  },
+  "overrides": {
+    "postcss": "8.5.35",
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.6"
+    }
   }
 }

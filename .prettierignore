@@ -1,0 +1,9 @@
+node_modules
+.next
+.e2e
+playwright-report
+test-results
+package-lock.json
+prisma/migrations
+prisma/*.db*
+next-env.d.ts
