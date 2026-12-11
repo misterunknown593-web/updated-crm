@@ -1,110 +1,148 @@
-import { test, expect } from "@playwright/test";
-
-async function waitJobDone(request: import("@playwright/test").APIRequestContext, jobId: string, maxMs = 30000) {
-  const deadline = Date.now() + maxMs;
-  while (Date.now() < deadline) {
-    const detail = await (await request.get(`/api/scrape/${jobId}`)).json();
-    if (detail.job.status !== "running" && detail.job.status !== "syncing") return detail;
-    await new Promise((r) => setTimeout(r, 400));
-  }
-  throw new Error(`job ${jobId} did not finish within ${maxMs}ms`);
-}
-
-test.describe("Google Maps scraper (admin)", () => {
-  test("config endpoint reports the configured browser mode", async ({ request }) => {
-    const cfg = await (await request.get("/api/scrape/config")).json();
-    // tests/sandbox run without OBSCURA_CDP_URL/CHROME_PATH → deterministic demo mode
-    expect(cfg.mode).toBe("demo");
-    expect(cfg.obscuraConfigured).toBe(false);
+import { test, expect } from "./fixtures";
+test("demo jobs are explicit, imports honor assignee and normalized deduplication", async ({
+  request,
+}) => {
+  expect((await (await request.get("/api/scrape/config")).json()).mode).toBe(
+    "demo",
+  );
+  const team = await (await request.get("/api/team")).json();
+  const assignee = team.find((m: { name: string }) => m.name === "Demo Caller");
+  const job = await (
+    await request.post("/api/scrape", {
+      data: { query: "Synthetic machinery", max: 5 },
+    })
+  ).json();
+  expect(job.mode).toBe("demo");
+  const result = await (
+    await request.post(`/api/scrape/${job.id}/import`, {
+      data: { assigneeId: assignee.id },
+    })
+  ).json();
+  expect(result.imported).toBe(5);
+  const contact = await (
+    await request.get(`/api/contacts/${result.contactIds[0]}`)
+  ).json();
+  expect(contact.assigneeId).toBe(assignee.id);
+  expect(contact.source).toBe("Demo scraper");
+  expect(contact.followUps).toHaveLength(1);
+  expect(
+    (await request.post(`/api/scrape/${job.id}/import`, { data: {} })).status(),
+  ).toBe(409);
+  const again = await (
+    await request.post("/api/scrape", {
+      data: { query: "Same demo phones", max: 5 },
+    })
+  ).json();
+  const duplicate = await (
+    await request.post(`/api/scrape/${again.id}/import`, { data: {} })
+  ).json();
+  expect(duplicate.imported).toBe(0);
+  expect(duplicate.skippedDuplicates).toBe(5);
+});
+test("rejects out-of-job selected IDs and invalid queries", async ({
+  request,
+}) => {
+  expect(
+    (
+      await request.post("/api/scrape", { data: { query: "", max: 5 } })
+    ).status(),
+  ).toBe(400);
+  expect(
+    (
+      await request.post("/api/scrape", { data: { query: "x", max: 9999 } })
+    ).status(),
+  ).toBe(400);
+  const job = await (
+    await request.post("/api/scrape", { data: { query: "One", max: 5 } })
+  ).json();
+  expect(
+    (
+      await request.post(`/api/scrape/${job.id}/import`, {
+        data: { resultIds: ["foreign-id"] },
+      })
+    ).status(),
+  ).toBe(400);
+});
+test("scraper UI submits chosen assignee and clears selections after import", async ({
+  page,
+}) => {
+  await page.goto("/scraper");
+  await page.getByTestId("scraper-query").fill("Synthetic demo");
+  await page.getByTestId("scraper-max").selectOption("5");
+  await page.getByTestId("scraper-start").click();
+  await expect(page.getByTestId("scraper-result-row")).toHaveCount(5);
+  await page
+    .getByTestId("scraper-assignee")
+    .selectOption({ label: "Demo Caller (CALLER)" });
+  await page.locator("input[type=checkbox]").first().check();
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith("/import") && r.method() === "POST",
+  );
+  await page.getByTestId("scraper-import-selected").click();
+  expect((await submitted).postDataJSON().assigneeId).toBeTruthy();
+  await expect(page.getByTestId("scraper-import-msg")).toContainText(
+    "1 contacts imported",
+  );
+  await expect(page.getByTestId("scraper-results-panel")).toHaveCount(0);
+});
+test("start network errors do not leave the start button disabled", async ({
+  page,
+}) => {
+  await page.goto("/scraper");
+  await page.route("**/api/scrape", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 502,
+          contentType: "text/html",
+          body: "Bad gateway",
+        })
+      : route.continue(),
+  );
+  await page.getByTestId("scraper-query").fill("Fail safely");
+  await page.getByTestId("scraper-start").click();
+  await expect(page.getByTestId("scraper-import-msg")).toContainText("502");
+  await expect(page.getByTestId("scraper-start")).toBeEnabled();
+});
+test("switching jobs discards late detail responses and checked IDs", async ({
+  page,
+  request,
+}) => {
+  const first = await (
+    await request.post("/api/scrape", {
+      data: { query: "First delayed job", max: 5 },
+    })
+  ).json();
+  const second = await (
+    await request.post("/api/scrape", {
+      data: { query: "Second current job", max: 5 },
+    })
+  ).json();
+  let release: () => void = () => {};
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
   });
-
-  test("POST /api/scrape spawns the worker and results sync into the DB", async ({ request }) => {
-    const res = await request.post("/api/scrape", { data: { query: "ribbon blender in Nashik", max: 12 } });
-    expect(res.status()).toBe(201);
-    const job = await res.json();
-    expect(job.status).toBe("running");
-
-    const detail = await waitJobDone(request, job.id);
-    expect(detail.job.status).toBe("done");
-    expect(detail.job.mode).toBe("demo");
-    expect(detail.job.resultCount).toBe(12);
-    expect(detail.results.length).toBe(12);
-    for (const r of detail.results) {
-      expect(r.name).toBeTruthy();
-      expect(r.phone).toMatch(/^\d{12}$/);
-      expect(r.contactId).toBeNull();
-    }
-
-    // validation
-    const bad = await request.post("/api/scrape", { data: { query: "" } });
-    expect(bad.status()).toBe(400);
-    const long = await request.post("/api/scrape", { data: { query: "x".repeat(201) } });
-    expect(long.status()).toBe(400);
+  let captured: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    captured = resolve;
   });
-
-  test("import results into contacts: source Google Maps, followup note, dedupe, then cleanup", async ({ request }) => {
-    const res = await request.post("/api/scrape", { data: { query: "salon in Pune", max: 5 } });
-    const job = await res.json();
-    await waitJobDone(request, job.id);
-
-    const impRes = await request.post(`/api/scrape/${job.id}/import`, { data: {} });
-    const imp = await impRes.json();
-    expect(imp.imported).toBe(5);
-    expect(imp.contactIds.length).toBe(5);
-
-    // results marked imported and linked to contacts
-    const after = await (await request.get(`/api/scrape/${job.id}`)).json();
-    expect(after.job.importedCount).toBe(5);
-    expect(after.results.every((r: { imported: boolean; contactId: string | null }) => r.imported && r.contactId)).toBeTruthy();
-
-    // contacts exist with source "Google Maps" (baseline has none)
-    const list = await (await request.get(`/api/contacts?f=${encodeURIComponent(JSON.stringify({ sources: ["Google Maps"] }))}`)).json();
-    expect(list.total).toBe(5);
-    // re-import → all duplicates skipped
-    const again = await request.post(`/api/scrape/${job.id}/import`, { data: {} });
-    expect((await again.json()).error).toContain("Nothing left to import");
-
-    // cleanup — remove imported contacts to restore the 60-contact baseline
-    for (const cid of imp.contactIds) {
-      await request.delete(`/api/contacts/${cid}`);
-    }
-    const restored = await (await request.get(`/api/contacts?f=${encodeURIComponent(JSON.stringify({ sources: ["Google Maps"] }))}`)).json();
-    expect(restored.total).toBe(0);
+  await page.route(`**/api/scrape/${first.id}`, async (route) => {
+    captured();
+    await delayed;
+    await route.continue().catch(() => {});
   });
-
-  test("scraper UI: admin + mode badges, start scrape, see results, import all", async ({ page, request }) => {
-    await page.goto("/scraper");
-    // badge koi bhi MANAGER dikhaye — real DB mein do managers (Rohit + PW Video)
-    await expect(page.locator('[data-testid="scraper-admin-badge"]')).toContainText(/\(MANAGER\)/);
-    await expect(page.locator('[data-testid="scraper-config-badge"]')).toContainText("Demo mode");
-    await expect(page.locator('[data-testid="nav-scraper"]')).toBeVisible();
-    // jobs table DB ke hisaab se — koi bhi existing job query dikhe
-    const jobsBefore = await (await request.get("/api/scrape")).json();
-    if (jobsBefore.length > 0) {
-      await expect(page.locator('[data-testid="scraper-jobs-table"]')).toContainText(jobsBefore[0].query);
-    }
-
-    // empty query error
-    await page.click('[data-testid="scraper-start"]');
-    await expect(page.locator('[data-testid="scraper-import-msg"]')).toContainText("Search query likho");
-
-    // real run — full suite load ke saath bhi worker sync ke liye generous timeouts
-    await page.fill('[data-testid="scraper-query"]', "gym in Nashik");
-    await page.selectOption('[data-testid="scraper-max"]', "5");
-    await page.click('[data-testid="scraper-start"]');
-    await expect(page.locator('[data-testid="scraper-results-panel"]')).toBeVisible({ timeout: 45000 });
-    await expect(page.locator('[data-testid="scraper-result-row"]')).toHaveCount(5, { timeout: 60000 });
-
-    // import all → msg + rows marked imported
-    await page.click('[data-testid="scraper-import-all"]');
-    await expect(page.locator('[data-testid="scraper-import-msg"]')).toContainText("contacts imported", { timeout: 30000 });
-    await expect(page.locator('[data-testid="scraper-results-panel"]')).toContainText("in Contacts", { timeout: 30000 });
-
-    // cleanup imported contacts (newest job = this UI run)
-    const jobs = await (await request.get("/api/scrape")).json();
-    const detail = await (await request.get(`/api/scrape/${jobs[0].id}`)).json();
-    for (const r of detail.results) {
-      if (r.contactId) await request.delete(`/api/contacts/${r.contactId}`);
-    }
-  });
+  await page.goto("/scraper");
+  await page.getByTestId(`scraper-open-results-${first.id}`).click();
+  await started;
+  await page.getByTestId(`scraper-open-results-${second.id}`).click();
+  await expect(page.getByTestId("scraper-results-panel")).toContainText(
+    "Second current job",
+  );
+  await expect(page.getByTestId("scraper-result-row")).toHaveCount(5);
+  release();
+  await expect(page.getByTestId("scraper-results-panel")).not.toContainText(
+    "Synthetic business 1 — First delayed job",
+  );
+  await page.locator("input[type=checkbox]").first().check();
+  await page.getByTestId(`scraper-open-results-${first.id}`).click();
+  await expect(page.getByTestId("scraper-import-selected")).toHaveCount(0);
 });

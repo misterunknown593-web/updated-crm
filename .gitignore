@@ -12,4 +12,10 @@ preview/
 tsconfig.tsbuildinfo
 scraper/jobs/*
 !scraper/jobs/.gitkeep
-package-lock.json
+
+.env*
+!.env.example
+prisma/*.db*
+.e2e/
+.auth/
+*.sqlite*

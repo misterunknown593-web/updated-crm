@@ -1,0 +1,1 @@
+ALTER TABLE "Contact" ADD COLUMN "synthetic" BOOLEAN NOT NULL DEFAULT false;
