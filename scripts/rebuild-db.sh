@@ -16,9 +16,8 @@ fi
 if [ ! -f prisma/dev.db ]; then
   echo "[2/9] prisma db push…"
   npx prisma db push --skip-generate
-  echo "[3/9] seed…"
+  echo "[3/9] seed (empty DB pe demo baseline)…"
   node prisma/seed.mjs
-  node scripts/seed-templates.mjs
   echo "[4/9] demo data wipe…"
   node scripts/telecrm-wipe.mjs
   echo "[5/9] TeleCRM live 47 leads import…"
@@ -26,6 +25,10 @@ if [ ! -f prisma/dev.db ]; then
 else
   echo "[2-5] dev.db present, skip base DB steps"
 fi
+
+# starter templates + WA labels — wipe ke BAAD (wipe ye tables saaf karta hai)
+echo "[5b/9] starter templates + WhatsApp labels…"
+node scripts/seed-templates.mjs
 
 # Credentials + leads import idempotent hain (upsert) — har rebuild pe chalte hain
 echo "[6/9] xlsx → csv/json convert (upload credentials + all-leads)…"
