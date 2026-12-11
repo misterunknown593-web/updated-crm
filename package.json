@@ -1,0 +1,29 @@
+{
+  "name": "arceus-crm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arceus CRM - simple WhatsApp-first CRM with broadcast filters (Next.js + Prisma + PWA)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:push": "prisma db push",
+    "db:seed": "node prisma/seed.mjs",
+    "setup": "prisma db push && node prisma/seed.mjs",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@prisma/client": "5.22.0",
+    "next": "14.2.35",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.48.2",
+    "@types/node": "20.16.11",
+    "@types/react": "18.3.11",
+    "@types/react-dom": "18.3.1",
+    "prisma": "5.22.0",
+    "typescript": "5.6.3"
+  }
+}
