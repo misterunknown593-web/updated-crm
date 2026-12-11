@@ -22,6 +22,9 @@ const shotsDir = "/tmp/e2e-shots";
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const { chromium } = await import("playwright");
+const PORT = Number(process.env.E2E_PORT || 3100); // playwright.config.ts jaisa default
+const BASE = `http://localhost:${PORT}`;
+
 const browser = await chromium.launch({ headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } });
 
@@ -33,16 +36,16 @@ for (const p of list) {
   });
   page.on("pageerror", (e) => errs.pageErrors.push(String(e).slice(0, 220)));
   page.on("response", (r) => {
-    if (r.url().includes("localhost:3000/api") && r.status() >= 400)
-      errs.badResponses.push(`${r.status()} ${r.url().replace("http://localhost:3000", "")}`);
+    if (r.url().includes(`${BASE}/api`) && r.status() >= 400)
+      errs.badResponses.push(`${r.status()} ${r.url().replace(BASE, "")}`);
   });
   page.on("requestfailed", (r) => {
-    if (r.url().includes("localhost:3000")) errs.failed.push(`${r.failure()?.errorText} ${r.url().replace("http://localhost:3000", "")}`);
+    if (r.url().includes(BASE)) errs.failed.push(`${r.failure()?.errorText} ${r.url().replace(BASE, "")}`);
   });
   const t0 = Date.now();
   let loaded = true;
   try {
-    await page.goto(`http://localhost:3000${p.path}`, { waitUntil: "networkidle", timeout: 60000 });
+    await page.goto(`${BASE}${p.path}`, { waitUntil: "networkidle", timeout: 60000 });
     await page.waitForTimeout(p.wait);
     await page.screenshot({ path: `${shotsDir}/${p.id}.png` });
   } catch (e) {
